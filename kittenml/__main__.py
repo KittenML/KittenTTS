@@ -4,7 +4,7 @@ import io
 import sys
 
 
-def run(*, model: str, voice: str | None, output: str, text: str) -> datetime.timedelta:
+def run(*, model: str, voice: str | None, output: str, text: str, speed: float | None = None) -> datetime.timedelta:
     from kittenml import KittenTTS
     import soundfile as sf
 
@@ -13,6 +13,8 @@ def run(*, model: str, voice: str | None, output: str, text: str) -> datetime.ti
     kwargs = {}
     if voice:
         kwargs["voice"] = voice
+    if speed is not None:
+        kwargs["speed"] = speed
     audio = m.generate(text, **kwargs)
     sample_rate = getattr(m, "sample_rate", 24000)
     if output == "-":
@@ -31,6 +33,7 @@ def main() -> None:
     ap.add_argument("--model", default="KittenML/kitten-tts-nano-0.8", help="Model to use")
     ap.add_argument("--text", required=True, help="Text to synthesize")
     ap.add_argument("--voice", default=None, help="Voice to use (default: the model's default voice)")
+    ap.add_argument("--speed", type=float, default=None, help="Speech speed (1.0 = normal; not supported by all models)")
     ap.add_argument("--output", help="Output audio file (- for stdout; use with care)")
 
     args = ap.parse_args()
@@ -44,6 +47,7 @@ def main() -> None:
         voice=args.voice,
         output=args.output,
         text=args.text,
+        speed=args.speed,
     )
     print(f"Generated audio in {gen_time}, saved to {args.output}", file=sys.stderr)
 
