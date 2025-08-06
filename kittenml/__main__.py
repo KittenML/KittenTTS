@@ -1,5 +1,7 @@
 import argparse
 import datetime
+import io
+import sys
 
 
 def run(*, model: str, voice: str | None, output: str, text: str) -> datetime.timedelta:
@@ -12,7 +14,14 @@ def run(*, model: str, voice: str | None, output: str, text: str) -> datetime.ti
     if voice:
         kwargs["voice"] = voice
     audio = m.generate(text, **kwargs)
-    sf.write(output, audio, getattr(m, "sample_rate", 24000))
+    sample_rate = getattr(m, "sample_rate", 24000)
+    if output == "-":
+        # sf requires a seekable buffer for writing.
+        bio = io.BytesIO()
+        sf.write(bio, audio, sample_rate, format="WAV", subtype="PCM_16")
+        sys.stdout.buffer.write(bio.getvalue())
+    else:
+        sf.write(output, audio, sample_rate)
     t1 = datetime.datetime.now()
     return t1 - t0
 
@@ -22,7 +31,7 @@ def main() -> None:
     ap.add_argument("--model", default="KittenML/kitten-tts-nano-0.8", help="Model to use")
     ap.add_argument("--text", required=True, help="Text to synthesize")
     ap.add_argument("--voice", default=None, help="Voice to use (default: the model's default voice)")
-    ap.add_argument("--output", help="Output audio file")
+    ap.add_argument("--output", help="Output audio file (- for stdout; use with care)")
 
     args = ap.parse_args()
 
@@ -36,7 +45,7 @@ def main() -> None:
         output=args.output,
         text=args.text,
     )
-    print(f"Generated audio in {gen_time}, saved to {args.output}")
+    print(f"Generated audio in {gen_time}, saved to {args.output}", file=sys.stderr)
 
 
 if __name__ == "__main__":
