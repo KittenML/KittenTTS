@@ -65,4 +65,9 @@ setup(
         "Bug Reports": "https://github.com/KittenML/KittenTTS/issues",
         "Source": "https://github.com/KittenML/KittenTTS",
     },
+    entry_points={
+        "console_scripts": [
+            "kittentts=kittenml.__main__:main",
+        ],
+    },
 )
