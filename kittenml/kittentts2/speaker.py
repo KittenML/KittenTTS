@@ -76,7 +76,12 @@ def attach_speaker_head(model, checkpoint_dir, device, dtype,
             return args, kwargs
         embeds = module.get_input_embeddings()(input_ids)
         cache_position = kwargs.get("cache_position")
+        # transformers < 5.24 passes the KV cache as `past_key_values`, 5.24+ as
+        # `cache`. Missing it would make every decoding step look like prefill
+        # and re-inject the speaker at each token, which truncates the audio.
         past = kwargs.get("past_key_values")
+        if past is None:
+            past = kwargs.get("cache")
         is_prefill = (int(cache_position[0]) == 0) if cache_position is not None else (
             past is None or (hasattr(past, "get_seq_length") and past.get_seq_length() == 0))
         # Only at prefill: position 0 carries the speaker, every later step is

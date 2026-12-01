@@ -99,7 +99,7 @@ jobs:
     name: kittentts2 (${{ matrix.os }}, py${{ matrix.python }})
     if: github.event_name != 'workflow_dispatch' || inputs.heavy
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 300   # macOS runners take ~2x as long as Linux / Windows for this job
     strategy:
       fail-fast: false
       matrix:
@@ -135,7 +135,8 @@ jobs:
           restore-keys: hf-heavy-${{ runner.os }}-
 
       - name: Audio smoke test, KittenTTS 2 on CPU
-        run: python ci/smoke.py --suite heavy --out smoke-out
+        # The default 75 min per model group is not enough for k2-default on the macOS runner's CPU.
+        run: python ci/smoke.py --suite heavy --out smoke-out ${{ runner.os == 'macOS' && '--group-timeout 9000' || '' }}
 
       - uses: actions/upload-artifact@v4
         if: always()

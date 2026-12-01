@@ -48,7 +48,16 @@ def _is_enriched_model(model_name):
 def _load_quantized_model(model_path, quantized_files, dtype, cache_dir):
     """Build the model from config and fill it with unpacked quantized weights."""
     from transformers import AutoConfig, AutoModel
-    from transformers.modeling_utils import no_init_weights
+    # transformers moved this between 4.x and 5.x, and it is only an
+    # optimisation, so a version that has neither just pays the init cost.
+    try:
+        from transformers.initialization import no_init_weights
+    except ImportError:
+        try:
+            from transformers.modeling_utils import no_init_weights
+        except ImportError:
+            import contextlib
+            no_init_weights = contextlib.nullcontext
 
     config = AutoConfig.from_pretrained(model_path, cache_dir=cache_dir)
     # Every weight is about to be overwritten, so skip the random initialization.
