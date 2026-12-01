@@ -404,12 +404,16 @@ class KittenASRConfig(PretrainedConfig):
         support_languages=None,
         **kwargs,
     ):
-        super().__init__(**kwargs)
         if thinker_config is None:
             thinker_config = {}
+        elif isinstance(thinker_config, PretrainedConfig):
+            thinker_config = thinker_config.to_dict()
 
+        # Set before super().__init__(): transformers 5.x validates the config
+        # there, which calls get_text_config() and so needs thinker_config.
         self.thinker_config = KittenASRThinkerConfig(**thinker_config)
         self.support_languages = support_languages
+        super().__init__(**kwargs)
 
     def get_text_config(self, decoder=False) -> "PretrainedConfig":
         """
