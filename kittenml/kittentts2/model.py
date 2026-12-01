@@ -15,6 +15,7 @@ itself as codec tokens in the prompt.
 """
 
 import contextlib
+import importlib.util
 import json
 import pathlib
 
@@ -254,7 +255,14 @@ class KittenTTS2:
                 no_init_weights = contextlib.nullcontext
 
         lm_config = AutoConfig.from_pretrained(str(lm_dir))
-        for attention in ("flash_attention_2", "sdpa"):
+        # Only ask for flash_attention_2 when the real flash_attn package can serve it.
+        # transformers 5.25+ no longer raises when flash_attn is missing: it quietly
+        # swaps in the `kernels-community/flash-attn2` Hub kernel, which has no CPU
+        # implementation and fails at the first generate() instead of falling back here.
+        attentions = ("sdpa",)
+        if str(self.device).startswith("cuda") and importlib.util.find_spec("flash_attn") is not None:
+            attentions = ("flash_attention_2", "sdpa")
+        for attention in attentions:
             try:
                 # Every parameter is replaced from the checkpoint a few lines down, so
                 # randomly initialising 1.7B of them first is pure cost — about a
