@@ -3,7 +3,7 @@
 
 
 <p align="center">
-  <img alt="Kitten TTS" src="https://raw.githubusercontent.com/KittenML/KittenTTS/main/assets/Kitten-TTS_ Model_Family_Banner.png" />
+  <img alt="Kitten TTS" src="https://raw.githubusercontent.com/KittenML/KittenTTS/main/assets/KittenML_banner.png" />
 </p>
 
 <p align="center">
