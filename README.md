@@ -183,6 +183,14 @@ audio = m.generate("Hello, world.", voice="Matthew", preset="expressive")
 m.generate_to_file("Hello, world.", "output.wav", voice="Bruno")
 ```
 
+### CLI usage
+
+```
+kittentts --model KittenML/kitten-tts-2 --voice Bruno --output output.wav --text "Hello, world."
+```
+
+`python -m kittenml` works too. Leave out `--output` to get a timestamped file name.
+
 ## Voice cloning
 
 Pass `reference=` instead of `voice=` — same method, the recording just replaces the built-in
