@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=45", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "kittenml"
@@ -8,12 +8,19 @@ version = "0.9.9"
 description = "Text-to-speech with voice cloning and expression control, plus ultra-lightweight models that run on CPU"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "Apache 2.0"}
+license = "Apache-2.0"
 authors = [
     {name = "KittenML"}
 ]
 keywords = ["text-to-speech", "tts", "speech-synthesis", "voice-cloning", "neural-networks", "onnx"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Topic :: Multimedia :: Sound/Audio :: Speech",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
@@ -63,13 +70,25 @@ vllm = ["vllm==0.31.0; sys_platform == 'linux'"]
 # separate 500 MB download before fugashi can open it.
 ja = ["fugashi", "unidic-lite", "pyopenjtalk", "jaconv", "mojimoji"]
 mlx = ["mlx>=0.29.0; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+# CUDA for the lightweight ONNX models (see docs/onnx-models.md)
+gpu = ["onnxruntime-gpu"]
+nvidia = [
+    "nvidia-cublas-cu12",
+    "nvidia-cuda-runtime-cu12",
+    "nvidia-cudnn-cu12",
+    "nvidia-cufft-cu12",
+    "nvidia-curand-cu12",
+    "nvidia-cusolver-cu12",
+    "nvidia-cusparse-cu12",
+    "nvidia-nvjitlink-cu12",
+]
 
 [project.entry-points."vllm.general_plugins"]
 kittenml = "kittenml.kittentts2.vllm.loader:register"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["kittenml*"]
+[tool.hatch.build.targets.wheel]
+packages = ["kittenml"]
+exclude = ["/kittenml/kittentts2/docker/Dockerfile"]
 
-[tool.setuptools.package-data]
-kittenml = ["*.json", "*.txt", "*.onnx"]
+[tool.hatch.build.targets.sdist]
+include = ["/kittenml", "/tests", "/README.md", "/LICENSE"]
