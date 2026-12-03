@@ -11,6 +11,7 @@ from kittenml import KittenASR
 m = KittenASR("KittenML/kitten-asr-tiny")
 # m = KittenASR("./data/kitten-asr-tiny")          # local checkpoint
 # m = KittenASR("KittenML/kitten-asr-tiny", device="cpu")
+# m = KittenASR("KittenML/kitten-asr-tiny", backend="mlx")  # Apple-silicon GPU: pip install "kittenml[mlx]"
 
 # Step 2: Transcribe. Accepts a file path, a URL, or a (waveform, sample_rate) tuple.
 text = m.transcribe("output.wav")

@@ -7,6 +7,7 @@ transformers already come with the package.
 - [Loading a model](#loading-a-model)
 - [Transcribing](#modeltranscribeaudio-context-languagenone-max_chunk_sec3000)
 - [Running with vLLM](#running-with-vllm)
+- [Running with MLX (Apple silicon)](#running-with-mlx-apple-silicon)
 - [Detailed results](#modeltranscribe_detailed)
 - [Long audio](#long-audio)
 - [Quantized checkpoints](#quantized-checkpoints)
@@ -37,12 +38,12 @@ Load a model from Hugging Face Hub or from a local directory.
 |---|---|---|---|
 | `model_name` | `str` | `"KittenML/kitten-asr-tiny"` | Hugging Face repository ID, or a path to a local model directory |
 | `cache_dir` | `str` | `None` | Local directory for caching downloaded model files |
-| `device` | `str` | `None` | Torch device. Defaults to CUDA when available, otherwise CPU |
-| `dtype` | `torch.dtype` | `None` | Weight dtype. Defaults to bfloat16 on CUDA and float32 on CPU |
+| `device` | `str` | `None` | Torch device. Defaults to CUDA when available, otherwise CPU. With `backend="mlx"`, `"gpu"` or `"cpu"` |
+| `dtype` | `torch.dtype` | `None` | Weight dtype. Defaults to bfloat16 on CUDA and float32 on CPU, and to bfloat16 on MLX |
 | `max_new_tokens` | `int` | `448` | Generation cap per audio chunk |
 | `max_batch_size` | `int` | `8` | How many chunks to run through the model at once |
 | `enriched` | `bool` | `None` | Whether the checkpoint emits enriched markup. Inferred from the model name by default |
-| `backend` | `str` | `"torch"` | `"torch"` for PyTorch inference, or `"vllm"` for GPU inference |
+| `backend` | `str` | `"torch"` | `"torch"` for PyTorch inference, `"vllm"` for CUDA GPU inference, `"mlx"` for the Apple-silicon GPU, or `"auto"` for MLX on a Mac that has it and PyTorch elsewhere |
 | `vllm_options` | `dict` | `None` | Optional vLLM engine settings, described below |
 | `quantization` | `str` | `None` | `"int8"` or `"int4"` to load a [quantized build](#quantized-checkpoints) of the enhanced models |
 
@@ -149,8 +150,44 @@ vLLM's concurrent requests. The context window must fit the prompt, audio tokens
 `max_new_tokens`; reduce `max_chunk_sec` or increase `max_model_len` for longer recordings.
 Setting `enforce_eager=True` skips compilation and CUDA graph capture at startup.
 
-The packed low-bit checkpoint format described below is supported by the PyTorch backend
-only. The vLLM backend uses full-precision checkpoint weights.
+The packed low-bit checkpoint format described below is supported by the PyTorch and MLX
+backends only. The vLLM backend uses full-precision checkpoint weights.
+
+## Running with MLX (Apple silicon)
+
+On a Mac, the PyTorch backend runs on the CPU. The MLX backend runs the audio
+encoder and the decoder on the GPU:
+
+```bash
+pip install 'kittenml[mlx]'
+```
+
+```python
+from kittenml import KittenASR
+
+model = KittenASR("KittenML/kitten-asr-small-enhanced", backend="mlx")
+print(model.transcribe("speech.wav"))
+```
+
+`backend="auto"` selects MLX on an Apple-silicon Mac with `mlx` installed, and PyTorch
+everywhere else. The transcription methods, chunking, prompting and enriched output are the
+same code the other backends use, and decoding is greedy as it is on the other backends.
+This backend does not import torch.
+
+Quantized builds **stay packed in memory** here. The int8 and int4 weights are affine
+quantized per group, which is MLX's own quantized format, so they are multiplied in place by
+MLX's quantized kernels instead of being expanded to bfloat16. `quantization="int4"`
+therefore cuts memory as well as download size, about 4x for the weights. The conv kernels of
+the audio front end are the exception: they are small, and are expanded at load.
+
+`dtype` is `"bfloat16"` (default), `"float16"` or `"float32"`. A `torch.dtype` is accepted too.
+`device="cpu"` runs MLX on the CPU, which is much slower than the GPU and is mainly useful
+for testing.
+
+The audio encoder attends within windows of `n_window_infer` mel frames (8 s for these
+checkpoints), as the flash-attention and vLLM paths do. For audio longer than one window the
+PyTorch backend's default sdpa attention attends across the whole clip, so its transcripts of
+long audio can differ slightly from the MLX and vLLM backends.
 
 ## Long audio
 
@@ -180,10 +217,11 @@ model.transcribe_detailed("speech.wav")[0].enriched_text
 
 Only the packed weights are downloaded; the config and tokenizer come from the repository root.
 
-What this buys you is **download and disk size, not memory**. The weights are expanded back to
+On the PyTorch backend, what this buys you is **download and disk size, not memory**. The weights are expanded back to
 bfloat16 (float32 on CPU) as they load, so the running model occupies exactly as much as the
 unquantized one, and loading takes a few seconds longer. The packed builds run on the PyTorch
-backend only; `backend="vllm"` with `quantization` raises an error.
+and MLX backends only; `backend="vllm"` with `quantization` raises an error. On MLX they
+also stay packed in memory -- see [Running with MLX](#running-with-mlx-apple-silicon).
 
 Measured on 1000 held-out emotive and accented clips against the full-precision model:
 

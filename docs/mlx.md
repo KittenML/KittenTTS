@@ -1,5 +1,8 @@
 # Running with MLX (Apple silicon)
 
+This page covers KittenTTS 2. Kitten-ASR also has an MLX backend; see
+[Kitten-ASR](kittenasr.md#running-with-mlx-apple-silicon).
+
 The optional `mlx` backend runs KittenTTS 2's language model on a Mac's GPU
 through [MLX](https://github.com/ml-explore/mlx). It is the fast way to run
 KittenTTS 2 on an Apple-silicon Mac: the default PyTorch backend runs the model

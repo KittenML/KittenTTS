@@ -88,6 +88,21 @@ def _load_quantized_model(model_path, quantized_files, dtype, cache_dir):
     return model
 
 
+def _resolve_backend(backend):
+    """The backend to build; "auto" is MLX on an Apple-silicon Mac that has it, else torch."""
+    if backend in (None, "torch"):
+        return "torch"
+    if backend == "auto":
+        import importlib.util
+        import platform
+
+        apple_silicon = platform.system() == "Darwin" and platform.machine() == "arm64"
+        return "mlx" if apple_silicon and importlib.util.find_spec("mlx") else "torch"
+    if backend not in ("vllm", "mlx"):
+        raise ValueError(f"backend must be 'torch', 'mlx', 'vllm' or 'auto', not {backend!r}")
+    return backend
+
+
 def _require_torch():
     """Import torch, pointing at the right install command when it is missing."""
     try:
@@ -172,21 +187,22 @@ class KittenASR:
                 local model directory.
             cache_dir: Directory to cache downloaded files.
             device: Torch device to run on ("cuda", "cpu", ...). Defaults to
-                CUDA when available.
+                CUDA when available. With backend="mlx", "gpu" or "cpu".
             dtype: Torch dtype for the weights. Defaults to bfloat16 on CUDA and
-                float32 on CPU.
+                float32 on CPU; bfloat16 on the MLX backend.
             max_new_tokens: Generation cap per audio chunk.
             max_batch_size: How many chunks to run through the model at once.
             enriched: Whether this checkpoint emits enriched markup (emotion,
                 delivery, emphasis). Inferred from the model name by default.
-            backend: "torch" (default) or "vllm" for GPU inference.
+            backend: "torch" (default), "vllm" for CUDA GPU inference, "mlx"
+                for Apple-silicon GPU inference, or "auto" for MLX on an
+                Apple-silicon Mac with mlx installed and torch elsewhere.
             vllm_options: Optional vLLM engine settings; see docs/kittenasr.md.
             quantization: "int8" or "int4" to load that packed build from the
                 checkpoint's subfolder of the same name. None (default) loads the
                 full-precision weights, or packed weights stored at the root.
         """
-        if backend not in {"torch", "vllm"}:
-            raise ValueError("backend must be 'torch' or 'vllm'")
+        backend = _resolve_backend(backend)
         if backend != "vllm" and vllm_options is not None:
             raise ValueError("vllm_options requires backend='vllm'")
         if backend == "vllm" and quantization is not None:
@@ -197,6 +213,17 @@ class KittenASR:
         self.max_batch_size = max_batch_size
         model_path = _resolve_model_path(model_name)
         self.enriched = _is_enriched_model(model_path) if enriched is None else bool(enriched)
+        if backend == "mlx":
+            from .mlx import MLXBackend
+
+            self._mlx = MLXBackend(model_path, cache_dir=cache_dir, device=device,
+                                   dtype=dtype, quantization=quantization)
+            self.model = self._mlx.model
+            self.processor = self._mlx.processor
+            self.device = self._mlx.device
+            self.dtype = self._mlx.dtype
+            self.quantized = self._mlx.quantized
+            return
         if backend == "vllm":
             from .vllm import VLLMBackend
 
@@ -292,8 +319,6 @@ class KittenASR:
         Takes the same arguments as `transcribe`, and always returns a list with
         one `Transcription` per input audio.
         """
-        torch = _require_torch()
-
         wavs = normalize_audios(audio)
         n = len(wavs)
 
@@ -309,12 +334,11 @@ class KittenASR:
                     AudioChunk(orig_index=i, chunk_index=j, wav=chunk_wav, sr=SAMPLE_RATE, offset_sec=offset_sec)
                 )
 
-        with torch.no_grad():
-            raw_outputs = self._generate(
-                [contexts[c.orig_index] for c in chunks],
-                [c.wav for c in chunks],
-                [languages[c.orig_index] for c in chunks],
-            )
+        raw_outputs = self._generate(
+            [contexts[c.orig_index] for c in chunks],
+            [c.wav for c in chunks],
+            [languages[c.orig_index] for c in chunks],
+        )
 
         # Stitch the per-chunk outputs back into one result per input audio.
         texts: List[List[str]] = [[] for _ in range(n)]
@@ -363,7 +387,10 @@ class KittenASR:
 
         if self.backend == "vllm":
             return self._vllm.generate(prompts, wavs, self.max_new_tokens, batch_size)
+        if self.backend == "mlx":
+            return self._mlx.generate(prompts, wavs, self.max_new_tokens, batch_size)
 
+        torch = _require_torch()
         outputs: List[str] = []
         for i in range(0, len(prompts), batch_size):
             inputs = self.processor(
@@ -374,7 +401,8 @@ class KittenASR:
             )
             inputs = inputs.to(self.device).to(self.dtype)
 
-            generated = self.model.generate(**inputs, max_new_tokens=self.max_new_tokens)
+            with torch.no_grad():
+                generated = self.model.generate(**inputs, max_new_tokens=self.max_new_tokens)
             outputs.extend(
                 self.processor.batch_decode(
                     generated.sequences[:, inputs["input_ids"].shape[1] :],
