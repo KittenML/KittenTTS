@@ -262,6 +262,8 @@ m.generate_to_file("One day, a little girl named Lily found a needle in her room
 
 See the [MLX guide](docs/mlx.md) for benchmarks and the full details.
 
+Kitten-ASR runs on the Mac GPU the same way: `KittenASR("KittenML/kitten-asr-small-enhanced", backend="mlx")`. See [ASR with MLX](docs/kittenasr.md#running-with-mlx-apple-silicon).
+
 ## Running with vLLM
 
 For GPU inference on Linux or WSL2, install the optional backend. The NVIDIA install below
@@ -331,6 +333,9 @@ explicitly.
 For GPU batching with vLLM, install `pip install 'kittenml[vllm]'` and select
 `KittenASR("KittenML/kitten-asr-tiny", backend="vllm")` on Linux with a CUDA GPU.
 See [ASR with vLLM](docs/kittenasr.md#running-with-vllm) for a complete example and engine settings.
+
+On an Apple-silicon Mac, install `pip install 'kittenml[mlx]'` and pass `backend="mlx"` to run on the GPU, about 5x faster than
+the CPU (9x with `quantization="int4"`, which also stays 4-bit in memory). See [ASR with MLX](docs/kittenasr.md#running-with-mlx-apple-silicon).
 
 | Model | Parameters | Download size | Output |
 |---|---|---|---|
