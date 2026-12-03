@@ -2,6 +2,8 @@
 
 
 
+[English](README.md) | [中文版](README.zh.md)
+
 <p align="center">
   <img alt="Kitten TTS" src="https://raw.githubusercontent.com/KittenML/KittenTTS/main/assets/KittenML_banner.png" />
 </p>
