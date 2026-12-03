@@ -13,28 +13,25 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-green.svg" alt="License"></a>
 </p>
 
-> ## **New:** Free Kitten-TTS API available at [platform.kittenml.com](https://platform.kittenml.com/)
+> ## **New:** Hosted Kitten-TTS and Kitten-ASR API available at [platform.kittenml.com](https://platform.kittenml.com/)
 
-**Kitten-TTS** is a family of state-of-the-art open-source text-to-speech models built by KittenML. From ultra-tiny **4 MB models** to our powerful **1.7B-parameter Kitten-TTS 2**, we make high-quality speech generation accessible on CPUs and consumer GPUs.
-
-
-### 🐾 Meet the Kitten Family
-
-- **Kitten-TTS-2 Pico (~7M)** — Just **4 MB**, supporting 8 languages. **Faster-than-realtime speech generation on a single smartphone CPU thread**, with only **40–50 MB peak memory usage**.
-- **Kitten-TTS-2 Nano (~17M)** — Only **8.8 MB**, supporting 8 languages with higher-quality voices.
-- **Kitten-TTS-2 Mini (~82M)** — **48 MB**, supporting 16 languages.
-- **Kitten-TTS-2 Ternary (1.7B)** — Our most capable model, featuring **20+ languages, zero-shot voice cloning, and expressive speech generation**, with a compact ternary architecture (~450 MB).
-
-**The Pico model brings realtime voice AI to smartphones and edge devices.** At just 4 MB, it generates speech faster than realtime on a single smartphone CPU thread, with a peak memory footprint of only 40–50 MB.
-
-**Kitten-TTS 2 Ternary** delivers state-of-the-art speech quality with in-context voice cloning and expression control, while supporting realtime inference on CPUs and consumer GPUs.
+**Frontier Open-source Speech Models from KittenML**, in one package. Kitten-TTS turns text into speech, with models from 4 MB to 1.7B parameters. Kitten-ASR turns speech into text, and its enhanced models also transcribe how the words were said: emotion, delivery, emphasis and accent.
 
 
+| | Model | Parameters | Size | What it does |
+|---|---|---|---|---|
+| **Text to speech** | [Kitten-TTS 2 Pico](https://huggingface.co/KittenML/kitten-tts-2-pico) | 7M | 4 MB per language | 8 languages. Faster than realtime on a single smartphone CPU thread, with 40–50 MB of peak memory |
+| | [Kitten-TTS 2 Nano](https://huggingface.co/KittenML/kitten-tts-2-nano) | 17M | 8.8 MB per language | 8 languages, with better voice quality than Pico |
+| | [Kitten-TTS 2 Mini](https://huggingface.co/KittenML/kitten-tts-2-mini) | 82M | 48 MB | 16 languages |
+| | [Kitten-TTS 2 Ternary](https://huggingface.co/KittenML/kitten-tts-2) | 1.7B | 492 MB | World's First 1-bit TTS model. 20+ languages, zero-shot voice cloning and expression control. Realtime on CPUs and consumer GPUs |
+| **Speech to text** | [Kitten-ASR Tiny](https://huggingface.co/KittenML/kitten-asr-tiny) | 470M | 900 MB | Plain transcription |
+| | [Kitten-ASR Small Enhanced](https://huggingface.co/KittenML/kitten-asr-small-enhanced) | 780M | 1.5 GB (417 MB int4) | Transcription plus **emotion, delivery, emphasis, pauses, and accent** |
+| | [Kitten-ASR Medium Enhanced](https://huggingface.co/KittenML/kitten-asr-medium-enhanced) | 2.0B | 4.1 GB (1.1 GB int4) | The same annotations from a larger model. **Highest Quality **  |
+ 
+The enhanced ASR models write the delivery into the transcript:
+ 
 The library also includes our existing [**lightweight V0.8 models**](docs/onnx-models.md). Both model families load through the same `KittenTTS(...)` constructor.
 
-The same package includes [**Kitten-ASR**](#kitten-asr) for speech-to-text on CPU or GPU,
-with plain transcription and enhanced models that also report emotion, delivery, emphasis,
-and accent.
 
 **Commercial support is available.** For integration assistance, custom voices, or enterprise licensing, [contact us](https://docs.google.com/forms/d/e/1FAIpQLSc49erSr7jmh3H2yeqH4oZyRRuXm0ROuQdOgWguTzx6SMdUnQ/viewform?usp=preview).
 
