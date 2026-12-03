@@ -62,6 +62,24 @@ else:
         return _check_model_inputs()(func)
 
 
+_CAUSAL_MASK_PARAMS = inspect.signature(create_causal_mask).parameters
+
+
+def _causal_mask(config, inputs_embeds, attention_mask, cache_position, past_key_values, position_ids):
+    """`create_causal_mask` under whichever signature this transformers has.
+
+    5.x renamed `input_embeds` to `inputs_embeds` and `past_key_values` to
+    `cache`, and dropped `cache_position`.
+    """
+    params = _CAUSAL_MASK_PARAMS
+    kwargs = {"config": config, "attention_mask": attention_mask, "position_ids": position_ids}
+    kwargs["inputs_embeds" if "inputs_embeds" in params else "input_embeds"] = inputs_embeds
+    kwargs["cache" if "cache" in params else "past_key_values"] = past_key_values
+    if "cache_position" in params:
+        kwargs["cache_position"] = cache_position
+    return create_causal_mask(**kwargs)
+
+
 @use_kernel_forward_from_hub("RMSNorm")
 class KittenASRTextRMSNorm(nn.Module):
     def __init__(self, hidden_size, eps: float = 1e-6) -> None:
@@ -319,6 +337,21 @@ class KittenASRThinkerCausalLMOutputWithPast(MoeCausalLMOutputWithPast):
     """
 
     rope_deltas: Optional[torch.LongTensor] = None
+
+
+def _pop_cache(past_key_values, kwargs):
+    """The KV cache, which transformers 5.x passes as `cache` rather than `past_key_values`."""
+    cache = kwargs.pop("cache", None)
+    return past_key_values if past_key_values is not None else cache
+
+
+def _cached_length(past_key_values, cache_position=None) -> int:
+    """Number of positions already in the KV cache: 0 at prefill."""
+    if cache_position is not None:
+        return int(cache_position[0])
+    if past_key_values is None:
+        return 0
+    return int(past_key_values.get_seq_length())
 
 
 def _get_feat_extract_output_lengths(input_lengths):
@@ -592,21 +625,27 @@ class KittenASRAudioEncoderLayer(GradientCheckpointingLayer):
 
 
 class SinusoidsPositionEmbedding(nn.Module):
+    """Fixed sinusoidal positions, computed when used.
+
+    Not a buffer: transformers 5.x re-initializes non-persistent buffers it does
+    not recognize while loading, which silently replaced this table.
+    """
+
     def __init__(self, length, channels, max_timescale=10000):
         super().__init__()
         if channels % 2 != 0:
             raise ValueError("SinusoidsPositionEmbedding needs even channels input")
-        log_timescale_increment = np.log(max_timescale) / (channels // 2 - 1)
-        inv_timescales = torch.exp(-log_timescale_increment * torch.arange(channels // 2).float())
-        scaled_time = torch.arange(length)[:, np.newaxis] * inv_timescales[np.newaxis, :]
-        self.register_buffer(
-            "positional_embedding",
-            torch.cat([torch.sin(scaled_time), torch.cos(scaled_time)], dim=1),
-            persistent=False,
-        )
+        self.length, self.channels, self.max_timescale = length, channels, max_timescale
 
-    def forward(self, seqlen: int):
-        return self.positional_embedding[:seqlen, :]
+    def forward(self, seqlen: int, device=None, dtype=torch.float32):
+        if seqlen > self.length:
+            raise ValueError(f"{seqlen} positions exceed max_source_positions={self.length}")
+        log_timescale_increment = np.log(self.max_timescale) / (self.channels // 2 - 1)
+        # On the CPU, as the buffer this replaces was, so the values are unchanged.
+        inv_timescales = torch.exp(-log_timescale_increment * torch.arange(self.channels // 2).float())
+        scaled_time = torch.arange(seqlen)[:, np.newaxis] * inv_timescales[np.newaxis, :]
+        table = torch.cat([torch.sin(scaled_time), torch.cos(scaled_time)], dim=1)
+        return table.to(device=device, dtype=dtype)
 
 
 @auto_docstring(
@@ -724,11 +763,9 @@ class KittenASRAudioEncoder(KittenASRPreTrainedModel):
         b, c, f, t = padded_embed.size()
         padded_embed = self.conv_out(padded_embed.permute(0, 3, 1, 2).contiguous().view(b, t, c * f))
 
-        positional_embedding = (
-            self.positional_embedding.positional_embedding[: padded_embed.shape[1], :]
-            .unsqueeze(0)
-            .to(padded_embed.dtype)
-        )
+        positional_embedding = self.positional_embedding(
+            padded_embed.shape[1], device=padded_embed.device, dtype=padded_embed.dtype
+        ).unsqueeze(0)
         padded_embed = padded_embed + positional_embedding
         hidden_states = padded_embed[padded_mask_after_cnn]
         cu_chunk_lens = [0]
@@ -793,8 +830,19 @@ class KittenASRAudioEncoder(KittenASRPreTrainedModel):
         )
 
 
+def _default_rope_parameters(config, device=None, seq_len=None):
+    """Plain RoPE inverse frequencies and an attention scaling of 1."""
+    base = config.rope_theta
+    dim = getattr(config, "head_dim", None) or config.hidden_size // config.num_attention_heads
+    inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.int64).to(device=device, dtype=torch.float) / dim))
+    return inv_freq, 1.0
+
+
 class KittenASRThinkerTextRotaryEmbedding(nn.Module):
     inv_freq: torch.Tensor  # fix linting for `register_buffer`
+
+    # transformers 5.x re-initializes rotary buffers through this hook.
+    compute_default_rope_parameters = staticmethod(_default_rope_parameters)
 
     def __init__(self, config: KittenASRConfig, device=None):
         super().__init__()
@@ -806,7 +854,11 @@ class KittenASRThinkerTextRotaryEmbedding(nn.Module):
         self.original_max_seq_len = config.max_position_embeddings
 
         self.config = config
-        self.rope_init_fn = ROPE_INIT_FUNCTIONS[self.rope_type]
+        # transformers 5.x dropped "default" from ROPE_INIT_FUNCTIONS and moved
+        # it onto each model, so provide it here for every version.
+        self.rope_init_fn = (
+            _default_rope_parameters if self.rope_type == "default" else ROPE_INIT_FUNCTIONS[self.rope_type]
+        )
 
         inv_freq, self.attention_scaling = self.rope_init_fn(self.config, device)
         self.register_buffer("inv_freq", inv_freq, persistent=False)
@@ -984,7 +1036,8 @@ class KittenASRThinkerTextModel(KittenASRPreTrainedModel):
 
     def __init__(self, config: KittenASRConfig):
         super().__init__(config)
-        self.padding_idx = config.pad_token_id
+        # Not a default attribute of every config in transformers 5.x.
+        self.padding_idx = getattr(config, "pad_token_id", None)
         self.vocab_size = config.vocab_size
 
         self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size, self.padding_idx)
@@ -1013,6 +1066,7 @@ class KittenASRThinkerTextModel(KittenASRPreTrainedModel):
     ) -> Union[tuple, BaseModelOutputWithPast]:
         if (input_ids is None) ^ (inputs_embeds is not None):
             raise ValueError("You must specify exactly one of input_ids or inputs_embeds")
+        past_key_values = _pop_cache(past_key_values, kwargs)
 
         # torch.jit.trace() doesn't support cache objects in the output
         if use_cache and past_key_values is None and not torch.jit.is_tracing():
@@ -1039,13 +1093,9 @@ class KittenASRThinkerTextModel(KittenASRPreTrainedModel):
         else:
             text_position_ids = position_ids[0]
 
-        attention_mask = create_causal_mask(
-            config=self.config,
-            input_embeds=inputs_embeds,
-            attention_mask=attention_mask,
-            cache_position=cache_position,
-            past_key_values=past_key_values,
-            position_ids=text_position_ids,
+        attention_mask = _causal_mask(
+            self.config, inputs_embeds, attention_mask, cache_position, past_key_values,
+            text_position_ids,
         )
 
         hidden_states = inputs_embeds
@@ -1082,7 +1132,8 @@ class KittenASRThinkerTextModel(KittenASRPreTrainedModel):
 class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForConditionalGeneration, GenerationMixin):
     config: KittenASRThinkerConfig
     base_model_prefix = "thinker"
-    _tied_weights_keys = ["model.embed_tokens.weight", "lm_head.weight"]
+    # {tied: source}, the form transformers 5.x requires; 4.x only iterates its keys.
+    _tied_weights_keys = {"lm_head.weight": "model.embed_tokens.weight"}
     _no_split_modules = [
         "KittenASRAudioEncoderLayer",
         "KittenASRThinkerTextDecoderLayer",
@@ -1101,7 +1152,8 @@ class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForCondit
             self.lm_head = nn.Linear(config.text_config.hidden_size, config.classify_num, bias=False)
         else:
             self.lm_head = nn.Linear(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
-        self.pad_token_id = self.config.pad_token_id if self.config.pad_token_id is not None else -1
+        pad_token_id = getattr(self.config, "pad_token_id", None)
+        self.pad_token_id = pad_token_id if pad_token_id is not None else -1
         self.rope_deltas = None
         self.post_init()
 
@@ -1201,6 +1253,7 @@ class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForCondit
             config.vocab_size]` or -100 (see `input_ids` docstring). Tokens with indices set to `-100` are ignored
             (masked), the loss is only computed for the tokens with labels in `[0, ..., config.vocab_size]`.
         """
+        past_key_values = _pop_cache(past_key_values, kwargs)
 
         if inputs_embeds is None:
             # 1. Extract the input embeddings
@@ -1222,12 +1275,12 @@ class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForCondit
         else:
             audio_feature_lengths = None
 
+        # How many positions are already cached. transformers 5.x stopped
+        # passing `cache_position` during generation, so read it off the cache.
+        past_length = _cached_length(past_key_values, cache_position)
+
         if attention_mask is not None and position_ids is None:
-            if (
-                cache_position is None
-                or (cache_position is not None and cache_position[0] == 0)
-                or self.rope_deltas is None
-            ):
+            if past_length == 0 or self.rope_deltas is None:
                 delta0 = (1 - attention_mask).sum(dim=-1).unsqueeze(1)
                 position_ids, rope_deltas = self.get_rope_index(
                     attention_mask,
@@ -1235,9 +1288,9 @@ class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForCondit
                 rope_deltas = rope_deltas - delta0
                 self.rope_deltas = rope_deltas
             else:
-                batch_size, seq_length = input_ids.shape
-                delta = cache_position[0] + self.rope_deltas if cache_position is not None else 0
-                position_ids = torch.arange(seq_length, device=input_ids.device)
+                batch_size, seq_length = inputs_embeds.shape[:2]
+                delta = past_length + self.rope_deltas
+                position_ids = torch.arange(seq_length, device=inputs_embeds.device)
                 position_ids = position_ids.view(1, -1).expand(batch_size, -1)
                 position_ids = position_ids.add(delta)
                 position_ids = position_ids.unsqueeze(0).expand(3, -1, -1)
@@ -1283,12 +1336,14 @@ class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForCondit
         feature_attention_mask=None,
         **kwargs,
     ):
+        if cache_position is not None:
+            kwargs["cache_position"] = cache_position
+        cache = kwargs.get("cache", past_key_values)
         model_inputs = super().prepare_inputs_for_generation(
             input_ids,
             past_key_values=past_key_values,
             attention_mask=attention_mask,
             inputs_embeds=inputs_embeds,
-            cache_position=cache_position,
             position_ids=position_ids,
             use_cache=use_cache,
             input_features=input_features,
@@ -1298,7 +1353,8 @@ class KittenASRThinkerForConditionalGeneration(KittenASRPreTrainedModelForCondit
 
         model_inputs["position_ids"] = None
 
-        if cache_position[0] != 0:
+        # The audio is encoded once, at prefill.
+        if _cached_length(cache, cache_position) > 0:
             model_inputs["input_features"] = None
 
         return model_inputs

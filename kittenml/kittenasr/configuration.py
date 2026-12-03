@@ -357,6 +357,10 @@ class KittenASRThinkerConfig(PretrainedConfig):
             text_config = KittenASRTextConfig()
         self.text_config = text_config
         self.audio_token_id = audio_token_id
+        # transformers 5.x ties lm_head to the embedding only when the config of
+        # the model holding both says so, and that model is the thinker.
+        if "tie_word_embeddings" not in kwargs:
+            self.tie_word_embeddings = text_config.tie_word_embeddings
 
 
 class KittenASRConfig(PretrainedConfig):
