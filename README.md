@@ -431,3 +431,5 @@ code's license extends to the weights.
 
 KittenTTS 2 is released under the
 [Stellon Labs Community License](https://huggingface.co/KittenML/kitten-tts-2/blob/main/LICENSE.md)
+
+KiittenASR is post-trained from [Qwen3-ASR](https://github.com/qwenlm/qwen3-asr) 
