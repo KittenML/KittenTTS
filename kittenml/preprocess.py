@@ -305,7 +305,7 @@ def expand_percentages(text: str) -> str:
     def _replace(m: re.Match) -> str:
         raw = m.group(1).replace(",", "")
         if "." in raw:
-            return float_to_words(float(raw)) + " percent"
+            return float_to_words(raw) + " percent"
         return number_to_words(int(raw)) + " percent"
     return _RE_PERCENT.sub(_replace, text)
 
