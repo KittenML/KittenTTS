@@ -8,7 +8,7 @@ repacked into MLX's nibble/byte order and multiplied in place by
 `mx.quantized_matmul`, and the model occupies about as much memory as its
 download instead of being expanded to bf16 first. A tensor MLX's kernels cannot
 take (the conv kernels, whose rows are not a whole number of groups) is
-dequantized instead.
+dequantized instead. Tiny int2 uses rotated codebooks and loads as dense weights.
 """
 
 import json
@@ -18,7 +18,7 @@ import numpy as np
 
 import mlx.core as mx
 
-from ..quantization import find_quantized_files
+from ..quantization import decode_cq, find_quantized_files, unpack_numpy as unpack_bits
 
 # The group widths MLX's quantized kernels exist for, widest first.
 MLX_GROUP_SIZES = (128, 64, 32)
@@ -94,8 +94,13 @@ def _load_packed(meta_path, weights_path, dtype):
     tensors = mx.load(weights_path)
     weights = {}
     for name, entry in meta.items():
-        values = unpack_bits(np.array(tensors.pop(name + ".q")), entry["bits"], entry["cols"])
+        packed = np.array(tensors.pop(name + ".q"))
         scale = np.array(tensors.pop(name + ".scale").astype(mx.float32))
+        if "codebook" in entry:
+            weights[name] = mx.array(decode_cq(entry, packed, scale)).astype(dtype)
+            mx.eval(weights[name])
+            continue
+        values = unpack_bits(packed, entry["bits"], entry["cols"])
         zero = np.array(tensors.pop(name + ".zero").astype(mx.float32))
         weights[name] = _to_mlx(values, scale, zero, entry, dtype)
         # One tensor at a time, so the unpacked codes of every layer are never
@@ -106,20 +111,6 @@ def _load_packed(meta_path, weights_path, dtype):
             raise ValueError(f"packed tensor {name!r} has no entry in quant_meta.json")
         weights[name] = _cast(tensor, dtype)
     return weights
-
-
-def unpack_bits(packed, bits, n_values):
-    """The exporter's MSB-first bit stream -> one uint8 per value (numpy)."""
-    packed = np.ascontiguousarray(packed, dtype=np.uint8)
-    rows = packed.shape[0]
-    if 8 % bits == 0:
-        per_byte = 8 // bits
-        shifts = np.array([8 - bits * (i + 1) for i in range(per_byte)], np.uint8)
-        values = (packed[..., None] >> shifts) & ((1 << bits) - 1)
-        return values.reshape(rows, -1)[:, :n_values]
-    stream = np.unpackbits(packed, axis=1)[:, : n_values * bits].reshape(rows * n_values, bits)
-    pad = np.zeros((rows * n_values, 8 - bits), np.uint8)
-    return np.packbits(np.concatenate([pad, stream], axis=1), axis=1).reshape(rows, n_values)
 
 
 def _mlx_group(group, cols):

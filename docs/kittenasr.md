@@ -45,7 +45,7 @@ Load a model from Hugging Face Hub or from a local directory.
 | `enriched` | `bool` | `None` | Whether the checkpoint emits enriched markup. Inferred from the model name by default |
 | `backend` | `str` | `"torch"` | `"torch"` for PyTorch inference, `"vllm"` for CUDA GPU inference, `"mlx"` for the Apple-silicon GPU, or `"auto"` for MLX on a Mac that has it and PyTorch elsewhere |
 | `vllm_options` | `dict` | `None` | Optional vLLM engine settings, described below |
-| `quantization` | `str` | `None` | `"int8"` or `"int4"` to load a [quantized build](#quantized-checkpoints) of the enhanced models |
+| `quantization` | `str` | `None` | [Quantized build](#quantized-checkpoints) of Tiny (`"int8"`, `"int4"` or `"int2"`) or either enhanced model (`"int8"` or `"int4"`) |
 
 After loading, `model.quantized` says whether the checkpoint shipped packed low-bit weights,
 and `model.enriched` whether it emits markup.
@@ -174,11 +174,12 @@ everywhere else. The transcription methods, chunking, prompting and enriched out
 same code the other backends use, and decoding is greedy as it is on the other backends.
 This backend does not import torch.
 
-Quantized builds **stay packed in memory** here. The int8 and int4 weights are affine
+The int8 and int4 builds **stay packed in memory** here. Their weights are affine
 quantized per group, which is MLX's own quantized format, so they are multiplied in place by
 MLX's quantized kernels instead of being expanded to bfloat16. `quantization="int4"`
 therefore cuts memory as well as download size, about 4x for the weights. The conv kernels of
-the audio front end are the exception: they are small, and are expanded at load.
+the audio front end expand at load. Tiny int2 uses rotated codebooks, so MLX expands
+all of its weights to the requested dtype at load.
 
 `dtype` is `"bfloat16"` (default), `"float16"` or `"float32"`. A `torch.dtype` is accepted too.
 `device="cpu"` runs MLX on the CPU, which is much slower than the GPU and is mainly useful
@@ -202,26 +203,32 @@ comma-separated list in the order the languages appear.
 
 ## Quantized checkpoints
 
-Both enhanced models also ship int8 and int4 builds, in the `int8/` and `int4/` subfolders of
-their repositories. Pick one with `quantization`; nothing else changes at the call site:
+Select a build with `quantization`. Each build lives in a subfolder of the same name
+and shares the config and tokenizer at the repository root.
 
 ```python
-model = KittenASR("KittenML/kitten-asr-small-enhanced", quantization="int4")
-model.transcribe_detailed("speech.wav")[0].enriched_text
+model = KittenASR("KittenML/kitten-asr-tiny", quantization="int2")
+print(model.transcribe("speech.wav"))
 ```
 
-| Model | bf16 | int8 | int4 |
-|---|---|---|---|
-| kitten-asr-small-enhanced | 1.5 GB | 785 MB | 417 MB |
-| kitten-asr-medium-enhanced | 4.1 GB | 2.0 GB | 1.1 GB |
+| Model | bf16 | int8 | int4 | int2 |
+|---|---|---|---|---|
+| kitten-asr-tiny | 900 MB | 474 MB | 251 MB | 134 MB |
+| kitten-asr-small-enhanced | 1.5 GB | 785 MB | 417 MB | — |
+| kitten-asr-medium-enhanced | 4.1 GB | 2.0 GB | 1.1 GB | — |
 
-Only the packed weights are downloaded; the config and tokenizer come from the repository root.
+PyTorch expands all packed builds at load time to bfloat16 on CUDA or float32 on CPU
+by default. On [MLX](#running-with-mlx-apple-silicon), int4 and int8 also reduce memory
+use. vLLM requires full-precision weights.
 
-On the PyTorch backend, what this buys you is **download and disk size, not memory**. The weights are expanded back to
-bfloat16 (float32 on CPU) as they load, so the running model occupies exactly as much as the
-unquantized one, and loading takes a few seconds longer. The packed builds run on the PyTorch
-and MLX backends only; `backend="vllm"` with `quantization` raises an error. On MLX they
-also stay packed in memory -- see [Running with MLX](#running-with-mlx-apple-silicon).
+Tiny int8 uses GPTQ with one scale and zero point per output row. Tiny int4 uses
+affine quantization in groups of 128. Tiny int2 uses 2-bit codebook
+indices for 92.4% of parameters and 4-bit indices for selected audio convolutions,
+projections and attention weights. The loader looks up the values, scales each group
+of 128 and applies the inverse Walsh-Hadamard transform. Both backends expand this build
+to dense weights.
+
+### Enhanced model accuracy
 
 Measured on 1000 held-out emotive and accented clips against the full-precision model:
 
@@ -246,13 +253,12 @@ full-precision model. Everything except norms and biases is quantized, including
 encoder and the token embedding. That embedding is tied to `lm_head`, so it is stored once
 and the loader re-ties it.
 
-The format is `quantized.safetensors` (packed integers plus fp16 scales and zero points per
-group) with a `quant_meta.json` describing each tensor. A checkpoint that keeps these two files
+### Checkpoint files
+
+Each build contains `quantized.safetensors` and `quant_meta.json`. The metadata describes
+each tensor and includes its codebook for Tiny int2. A checkpoint that keeps these two files
 at its root instead of `model.safetensors` loads without `quantization`. After loading,
 `model.quantized` is `True`.
-
-If you need the weights to stay packed in memory as well, convert to GGUF and run under
-llama.cpp; this loader is for keeping the download small.
 
 ## `model.supported_languages`
 
