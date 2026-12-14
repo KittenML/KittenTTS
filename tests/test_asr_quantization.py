@@ -62,6 +62,16 @@ class DequantizeTests(unittest.TestCase):
         out = dequantize_tensor(entry, tensors, "w")
         self.assertEqual(out.tolist(), [[4.0, 0.0, 20.0, 50.0]])
 
+    def test_cq_rotates_full_groups_before_trimming_padding(self):
+        for bits in (2, 4):
+            with self.subTest(bits=bits):
+                q = torch.tensor([[0, 1, 2, 3, 3, 2, 1, 0]], dtype=torch.uint8)
+                entry = {"bits": bits, "group": 4, "cols": 6, "shape": [1, 2, 3],
+                         "codebook": list(range(2**bits))}
+                tensors = {"w.q": pack_bits(q, bits), "w.scale": torch.tensor([[2., 4.]])}
+                out = dequantize_tensor(entry, tensors, "w")
+                self.assertEqual(out.tolist(), [[[6., -2., -4.], [0., 12., 4.]]])
+
     def test_state_dict_keeps_unquantized_tensors_verbatim(self):
         with tempfile.TemporaryDirectory() as d:
             from safetensors.torch import save_file
@@ -121,7 +131,7 @@ class FindQuantizedFilesTests(unittest.TestCase):
 
     def test_unknown_build_is_rejected(self):
         with self.assertRaises(ValueError):
-            find_quantized_files("KittenML/x", quantization="int2")
+            find_quantized_files("KittenML/x", quantization="int3")
 
     def test_named_build_is_downloaded_from_the_hub_subfolder(self):
         from unittest import mock
@@ -137,10 +147,10 @@ class FindQuantizedFilesTests(unittest.TestCase):
             return f"/cache/{subfolder}/{filename}"
 
         with mock.patch("huggingface_hub.hf_hub_download", fake_download):
-            found = find_quantized_files("KittenML/m", cache_dir="/c", quantization="int4")
-            self.assertEqual(found, ("/cache/int4/quant_meta.json",
-                                     "/cache/int4/quantized.safetensors"))
-            self.assertEqual(calls[0], ("KittenML/m", "quant_meta.json", "int4", "/c"))
+            found = find_quantized_files("KittenML/m", cache_dir="/c", quantization="int2")
+            self.assertEqual(found, ("/cache/int2/quant_meta.json",
+                                     "/cache/int2/quantized.safetensors"))
+            self.assertEqual(calls[0], ("KittenML/m", "quant_meta.json", "int2", "/c"))
             with self.assertRaises(FileNotFoundError):
                 find_quantized_files("KittenML/m", quantization="int8")
 

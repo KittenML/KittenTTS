@@ -198,7 +198,7 @@ class KittenASR:
                 for Apple-silicon GPU inference, or "auto" for MLX on an
                 Apple-silicon Mac with mlx installed and torch elsewhere.
             vllm_options: Optional vLLM engine settings; see docs/kittenasr.md.
-            quantization: "int8" or "int4" to load that packed build from the
+            quantization: "int8", "int4" or "int2" to load that packed build from the
                 checkpoint's subfolder of the same name. None (default) loads the
                 full-precision weights, or packed weights stored at the root.
         """
@@ -206,7 +206,7 @@ class KittenASR:
         if backend != "vllm" and vllm_options is not None:
             raise ValueError("vllm_options requires backend='vllm'")
         if backend == "vllm" and quantization is not None:
-            raise ValueError("quantized builds require backend='torch'; "
+            raise ValueError("quantized builds require backend='torch' or 'mlx'; "
                              "vLLM runs the full-precision weights")
         self.backend = backend
         self.max_new_tokens = max_new_tokens

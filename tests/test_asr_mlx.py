@@ -1,5 +1,6 @@
 """Kitten-ASR's MLX backend against the PyTorch model, on a tiny random checkpoint."""
 
+import json
 from unittest import mock
 
 import numpy as np
@@ -176,3 +177,18 @@ def test_backend_validation():
     with pytest.raises(ValueError, match="dtype must"):
         from kittenml.kittenasr.mlx.backend import _resolve_dtype
         _resolve_dtype(mx, "int8")
+
+
+def test_cq_build_loads_as_dense_weights(tmp_path):
+    folder = tmp_path / "int2"
+    folder.mkdir()
+    entry = {"bits": 2, "group": 4, "cols": 4, "shape": [1, 4],
+             "codebook": [-3., -1., 1., 3.]}
+    (folder / "quant_meta.json").write_text(json.dumps({"tensors": {"w": entry}}))
+    mx.save_safetensors(str(folder / "quantized.safetensors"), {
+        "w.q": mx.array([[0b00011011]], dtype=mx.uint8),
+        "w.scale": mx.array([[2.]], dtype=mx.float16),
+    })
+    weights, quantized = loader.load_weights(str(tmp_path), quantization="int2")
+    assert quantized
+    assert weights["w"].tolist() == [[0., -4., -8., 0.]]

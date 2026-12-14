@@ -24,7 +24,7 @@
 | | [Kitten-TTS 2 Nano](https://huggingface.co/KittenML/kitten-tts-2-nano) | 17M | 8.8 MB per language | 8 languages, with better voice quality than Pico |
 | | [Kitten-TTS 2 Mini](https://huggingface.co/KittenML/kitten-tts-2-mini) | 82M | 48 MB | 16 languages |
 | | [Kitten-TTS 2 Ternary](https://huggingface.co/KittenML/kitten-tts-2) | 1.7B | 492 MB | World's First 1-bit TTS model. 20+ languages, zero-shot voice cloning and expression control. Realtime on CPUs and consumer GPUs |
-| **Speech to text** | [Kitten-ASR Tiny](https://huggingface.co/KittenML/kitten-asr-tiny) | 470M | 900 MB | Plain transcription |
+| **Speech to text** | [Kitten-ASR Tiny](https://huggingface.co/KittenML/kitten-asr-tiny) | 470M | 900 MB (474 MB int8, 251 MB int4, 134 MB int2) | Plain transcription |
 | | [Kitten-ASR Small Enhanced](https://huggingface.co/KittenML/kitten-asr-small-enhanced) | 780M | 1.5 GB (417 MB int4) | Transcription plus **emotion, delivery, emphasis, pauses, and accent** |
 | | [Kitten-ASR Medium Enhanced](https://huggingface.co/KittenML/kitten-asr-medium-enhanced) | 2.0B | 4.1 GB (1.1 GB int4) | The same annotations from a larger model. **Highest Quality **  |
  
@@ -339,7 +339,7 @@ the CPU (9x with `quantization="int4"`, which also stays 4-bit in memory). See [
 
 | Model | Parameters | Download size | Output |
 |---|---|---|---|
-| [kitten-asr-tiny](https://huggingface.co/KittenML/kitten-asr-tiny) | 470M | 900 MB | Plain text |
+| [kitten-asr-tiny](https://huggingface.co/KittenML/kitten-asr-tiny) | 470M | 900 MB (474 MB int8, 251 MB int4, 134 MB int2) | Plain text |
 | [kitten-asr-small-enhanced](https://huggingface.co/KittenML/kitten-asr-small-enhanced) | 780M | 1.5 GB | Text with emotion, delivery, emphasis, and accent annotations |
 | [kitten-asr-medium-enhanced](https://huggingface.co/KittenML/kitten-asr-medium-enhanced) | 2.0B | 4.1 GB | Same annotations as small-enhanced, from a larger model |
 
@@ -370,10 +370,9 @@ print(result.emotions, result.delivery, result.accent)
 print(result.word_annotations)
 ```
 
-Both enhanced models also come in smaller int8 and int4 downloads:
-`KittenASR("KittenML/kitten-asr-small-enhanced", quantization="int4")` is a 417 MB download in
-place of 1.5 GB. See [quantized checkpoints](docs/kittenasr.md#quantized-checkpoints) for sizes
-and accuracy.
+For a smaller download, use `KittenASR("KittenML/kitten-asr-tiny", quantization="int2")`
+or select `"int4"` or `"int8"`. Both enhanced models support `"int8"` and `"int4"`.
+See [quantized checkpoints](docs/kittenasr.md#quantized-checkpoints) for sizes and memory use.
 
 For the enhanced models, `context` supplies a reference transcript. These preview checkpoints
 focus on English and several European languages; see the [ASR guide](docs/kittenasr.md) for

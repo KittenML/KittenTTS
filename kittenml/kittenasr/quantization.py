@@ -2,8 +2,8 @@
 
 A quantized checkpoint ships `quantized.safetensors` and `quant_meta.json` in
 place of `model.safetensors`. Quantized weights are stored as a dense bit stream
-of unsigned `bits`-wide values plus per-group fp16 scales and zero points; every
-other tensor is stored as-is.
+of unsigned `bits`-wide values plus per-group fp16 scales and either zero points
+or a rotated codebook. Other tensors are stored as-is.
 
 The weights are unpacked back to full tensors on load, reproducing exactly what
 the quantized model was evaluated with. That shrinks the download -- roughly a
@@ -19,7 +19,7 @@ QUANT_META_FILE = "quant_meta.json"
 QUANT_WEIGHTS_FILE = "quantized.safetensors"
 
 
-QUANTIZATIONS = ("int8", "int4")
+QUANTIZATIONS = ("int8", "int4", "int2")
 
 
 def find_quantized_files(
@@ -29,7 +29,7 @@ def find_quantized_files(
 
     With `quantization` unset, looks for packed weights at the checkpoint's root
     and returns None when there are none (a normal, full-precision checkpoint).
-    With `quantization="int8"` or `"int4"`, looks in that subfolder instead, so
+    With an explicit quantization, looks in that subfolder instead, so
     one repository can carry several builds next to its full-precision weights;
     a missing build is an error rather than a silent fallback.
 
@@ -83,19 +83,61 @@ def unpack_bits(packed, bits: int, n_values: int):
         values = (packed.unsqueeze(-1) >> shifts) & ((1 << bits) - 1)
         return values.reshape(packed.shape[0], -1)[:, :n_values].contiguous()
 
+    return torch.from_numpy(unpack_numpy(packed.cpu().numpy(), bits, n_values))
+
+
+def unpack_numpy(packed, bits, n_values):
+    """The exporter's MSB-first bit stream -> one uint8 per value (numpy)."""
     import numpy as np
 
-    array = packed.cpu().numpy()
-    rows = array.shape[0]
-    stream = np.unpackbits(array, axis=1)[:, : n_values * bits]
-    stream = stream.reshape(rows * n_values, bits)
-    pad = np.zeros((rows * n_values, 8 - bits), dtype=np.uint8)
-    values = np.packbits(np.concatenate([pad, stream], axis=1), axis=1)
-    return torch.from_numpy(values.reshape(rows, n_values))
+    packed = np.ascontiguousarray(packed, dtype=np.uint8)
+    rows = packed.shape[0]
+    if 8 % bits == 0:
+        per_byte = 8 // bits
+        shifts = np.array([8 - bits * (i + 1) for i in range(per_byte)], np.uint8)
+        values = (packed[..., None] >> shifts) & ((1 << bits) - 1)
+        return values.reshape(rows, -1)[:, :n_values]
+    stream = np.unpackbits(packed, axis=1)[:, : n_values * bits].reshape(rows * n_values, bits)
+    pad = np.zeros((rows * n_values, 8 - bits), np.uint8)
+    return np.packbits(np.concatenate([pad, stream], axis=1), axis=1).reshape(rows, n_values)
+
+
+def decode_cq(entry, packed, scale):
+    """Undo scalar codebook quantization for both backends in float32."""
+    import numpy as np
+
+    group, cols = entry["group"], entry["cols"]
+    book = np.asarray(entry["codebook"], dtype=np.float32)
+    if group <= 0 or group & (group - 1) or book.shape != (1 << entry["bits"],):
+        raise ValueError("Invalid CQ group size or codebook")
+    # Keep the entire final group until after the inverse rotation. Limit
+    # temporary arrays for the vocabulary embedding and output projection.
+    padded = scale.shape[1] * group
+    result = np.empty((len(packed), cols), dtype=np.float32)
+    for start in range(0, len(packed), 2048):
+        rows = slice(start, start + 2048)
+        codes = unpack_numpy(packed[rows], entry["bits"], padded)
+        x = book[codes].reshape(len(codes), -1, group)
+        x *= scale[rows, :, None]
+        # Normalized Walsh-Hadamard transform is its own inverse.
+        width = 1
+        while width < group:
+            pairs = x.reshape(-1, 2, width)
+            a, b = pairs[:, 0], pairs[:, 1]
+            x = np.stack((a + b, a - b), axis=1)
+            width *= 2
+        result[rows] = x.reshape(len(codes), padded)[:, :cols] * (group ** -0.5)
+    return result.reshape(entry["shape"])
 
 
 def dequantize_tensor(entry: Dict[str, Any], tensors: Dict[str, Any], name: str):
-    """Rebuild one weight from its packed values, scales, and zero points."""
+    """Rebuild one affine or codebook-quantized weight."""
+    if "codebook" in entry:
+        import torch
+
+        return torch.from_numpy(decode_cq(
+            entry, tensors[name + ".q"].numpy(), tensors[name + ".scale"].float().numpy()
+        ))
     q = unpack_bits(tensors[name + ".q"], entry["bits"], entry["cols"]).float()
     zero = tensors[name + ".zero"].float().unsqueeze(-1)
     scale = tensors[name + ".scale"].float().unsqueeze(-1)
