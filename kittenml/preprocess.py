@@ -699,6 +699,8 @@ def _spell_characters(text: str) -> str:
             parts.append("dot")
         elif char in "-_":
             parts.append("dash" if char == "-" else "underscore")
+        elif char == "+":
+            parts.append("plus")
         elif char == "@":
             parts.append("at")
         elif char == "/":

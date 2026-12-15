@@ -44,6 +44,22 @@ class TextNormalizationTests(unittest.TestCase):
         self.assertIn("e x a m p l e dot c o m", normalized)
         self.assertIn("h e l l o at e x a m p l e dot c o m", normalized)
 
+    def test_spells_plus_in_tagged_email_addresses(self):
+        self.assertEqual(
+            normalize_text("Email a+b@example.com"),
+            "Email a plus b at e x a m p l e dot c o m",
+        )
+        self.assertEqual(
+            normalize_text("Email ab@example.com"),
+            "Email a b at e x a m p l e dot c o m",
+        )
+
+    def test_spells_literal_plus_in_url_path(self):
+        self.assertEqual(
+            normalize_text("https://example.com/a+b"),
+            "e x a m p l e dot c o m slash a plus b",
+        )
+
     def test_span_result_maps_replacements(self):
         result = normalize_text("Fig. 2", return_spans=True)
 
