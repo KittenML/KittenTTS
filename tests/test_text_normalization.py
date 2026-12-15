@@ -25,6 +25,16 @@ class TextNormalizationTests(unittest.TestCase):
                 self.assertIn(",", normalize_text(text))
         self.assertEqual(normalize_text("Señor, 12 apples"), "Señor, twelve apples")
 
+    def test_decimal_percentages_keep_the_written_digits(self):
+        cases = {
+            "0.00001%": "zero point zero zero zero zero one percent",
+            "-3.50%": "negative three point five zero percent",
+        }
+
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_text(raw), expected)
+
     def test_normalizes_common_document_forms(self):
         cases = {
             "May 5, 2026": "May fifth, twenty twenty-six",
