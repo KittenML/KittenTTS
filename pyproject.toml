@@ -52,6 +52,9 @@ dependencies = [
     "num2words",
 ]
 
+[project.scripts]
+kittentts = "kittenml.__main__:main"
+
 [project.urls]
 Homepage = "https://github.com/KittenML/KittenTTS"
 Repository = "https://github.com/KittenML/KittenTTS"
