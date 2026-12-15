@@ -45,7 +45,7 @@ print(model.available_voices)
 # Using with GPU
 
 ```
-pip install -r requirements_gpu.txt
+pip install "kittenml[gpu,nvidia]"
 ```
 
 ```python
