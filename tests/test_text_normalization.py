@@ -1,7 +1,7 @@
 import unittest
 
 from kittenml import NormalizedTextResult, normalize_text
-from kittenml.preprocess import chunk_text
+from kittenml.preprocess import chunk_text, expand_currency, expand_percentages
 
 
 class TextNormalizationTests(unittest.TestCase):
@@ -24,6 +24,21 @@ class TextNormalizationTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn(",", normalize_text(text))
         self.assertEqual(normalize_text("Señor, 12 apples"), "Señor, twelve apples")
+
+    def test_commas_after_amounts_stay_outside_number_spans(self):
+        raw = "Pay $10, $15 or $20."
+        result = normalize_text(raw, return_spans=True)
+        self.assertEqual(result.text, "Pay ten dollars, fifteen dollars or twenty dollars.")
+        self.assertEqual(
+            [raw[s.originalStartChar:s.originalEndChar] for s in result.spans],
+            ["$10", "$15", "$20"],
+        )
+        self.assertEqual(expand_currency("$1,000, $5 K"), "one thousand dollars, five thousand dollars")
+        self.assertEqual(expand_percentages("1,000%"), "one thousand percent")
+
+    def test_symbols_next_to_commas_are_not_amounts(self):
+        self.assertEqual(expand_currency("Enter $, then £."), "Enter $, then £.")
+        self.assertEqual(expand_percentages("x,%,y"), "x,%,y")
 
     def test_normalizes_common_document_forms(self):
         cases = {

@@ -161,11 +161,12 @@ _RE_NUMBER   = re.compile(r"(?<![a-zA-Z])-?\d[\d,]*(?:\.\d+)?")
 # Ordinals: 1st, 2nd, 3rd, 4th … 21st, 101st …
 _RE_ORDINAL  = re.compile(r"\b(\d+)(st|nd|rd|th)\b", re.IGNORECASE)
 
-# Percentages: 50%, 3.5%
-_RE_PERCENT  = re.compile(r"(-?[\d,]+(?:\.\d+)?)\s*%")
+# Only consume commas between digits in percentages and currency amounts.
+_AMOUNT = r"\d+(?:,\d+)*(?:\.\d+)?"
+_RE_PERCENT  = re.compile(rf"(-?{_AMOUNT})\s*%")
 
 # Currency: $100, €1,200.50, £50, $85K, $2.5M (optional scale suffix)
-_RE_CURRENCY = re.compile(r"([$€£¥₹₩₿])\s*([\d,]+(?:\.\d+)?)\s*([KMBT])?(?![a-zA-Z\d])")
+_RE_CURRENCY = re.compile(rf"([$€£¥₹₩₿])\s*({_AMOUNT})(?:\s*([KMBT]))?(?![a-zA-Z\d])")
 
 # Time: 3:30pm, 14:00, 3:30 AM — requires 2-digit minutes so "3:0" (score) doesn't match
 _RE_TIME     = re.compile(r"\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?\b", re.IGNORECASE)
