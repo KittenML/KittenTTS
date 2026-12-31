@@ -7,6 +7,7 @@ import os
 import numpy as np
 import pytest
 
+from kittenml.kittentts2_tiny.frontend.tts_norm import normalize
 from kittenml.kittentts2_tiny.model import END_TOKEN, KittenTTS2Tiny
 
 VOCAB = {"$": 0, ",": 3, "…": 10, "h": 50, "i": 51, " ": 16}
@@ -50,6 +51,23 @@ def test_tokens(tmp_path):
     m = make_repo(tmp_path)
     # "(" and ")" become ","; symbols outside the vocab are skipped; [0] + ... + [end] + [0]
     assert m._tokens("hi (h)x") == [0, 50, 51, 16, 3, 50, 3, END_TOKEN, 0]
+
+
+@pytest.mark.parametrize("text, spoken", [
+    ("A $5 million deal.", "A five million dollars deal."),
+    ("It raised $1.5 billion.", "It raised one point five billion dollars."),
+    ("It raised £2bn.", "It raised two billion pounds."),
+    ("It raised $5M.", "It raised five million dollars."),
+    ("It costs $5, not $6.", "It costs five dollars, not six dollars."),
+    ("It costs $12.50.", "It costs twelve dollars and fifty cents."),
+    ("It costs €5.20.", "It costs five euros and twenty cents."),
+    ("It costs £1.", "It costs one pound."),
+    ("It costs £3.01.", "It costs three pounds and one penny."),
+    ("It costs ¥1,000.", "It costs one thousand yen."),
+    ("It costs 100 €.", "It costs one hundred euros."),
+])
+def test_money(text, spoken):
+    assert normalize(text) == spoken
 
 
 class FakeSession:

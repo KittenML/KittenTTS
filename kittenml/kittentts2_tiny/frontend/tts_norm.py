@@ -41,7 +41,12 @@ UNITS = {
     "hz": "hertz", "khz": "kilohertz", "mhz": "megahertz", "ghz": "gigahertz",
     "kw": "kilowatts", "mph": "miles per hour", "kph": "kilometres per hour",
 }
-MAG = {"k": "thousand", "m": "million", "b": "billion", "t": "trillion"}
+MAG = {"k": "thousand", "m": "million", "b": "billion", "bn": "billion", "t": "trillion"}
+# symbol: one, many, one hundredth, hundredths (None: no spoken subunit)
+CURRENCIES = {"$": ("dollar", "dollars", "cent", "cents"),
+              "€": ("euro", "euros", "cent", "cents"),
+              "£": ("pound", "pounds", "penny", "pence"),
+              "¥": ("yen", "yen", None, None)}
 FRACTIONS = {(1, 2): "a half", (1, 3): "a third", (2, 3): "two thirds",
              (1, 4): "a quarter", (3, 4): "three quarters", (1, 8): "an eighth"}
 ABBREV = {
@@ -178,21 +183,29 @@ def _phones(s: str) -> str:
 
 def _money(s: str) -> str:
     def m_(m):
-        amt, suf = m.group(1).replace(",", ""), (m.group(2) or "").lower()
+        one, many, sub_one, sub_many = CURRENCIES[m.group(1)]
+        amt = m.group(2).replace(",", "")
+        suf = (m.group(3) or m.group(4) or "").lower()
         if suf:
             num = float(amt) if "." in amt else int(amt)
             whole = _card(int(num)) if float(num).is_integer() else \
                 f"{_card(int(num))} point {' '.join(_card(int(d)) for d in amt.split('.')[1])}"
-            return f"{whole} {MAG[suf]} dollars"
+            return f"{whole} {MAG.get(suf, suf)} {many}"
         if "." in amt:
+            if not sub_one:
+                return f"{_decimal(amt)} {many}"
             d, c = amt.split(".", 1)
             c = (c + "00")[:2]
-            dollars = f"{_card(int(d))} dollar{'' if int(d) == 1 else 's'}"
+            units = f"{_card(int(d))} {one if int(d) == 1 else many}"
             if int(c):
-                return f"{dollars} and {_card(int(c))} cent{'' if int(c) == 1 else 's'}"
-            return dollars
-        return f"{_card(int(amt))} dollar{'' if int(amt) == 1 else 's'}"
-    return re.sub(r"\$\s?(\d[\d,]*(?:\.\d+)?)(?:\s?([KkMmBbTt])\b)?", m_, s)
+                return f"{units} and {_card(int(c))} {sub_one if int(c) == 1 else sub_many}"
+            return units
+        return f"{_card(int(amt))} {one if int(amt) == 1 else many}"
+    # the magnitude may be a letter ($5M) or a word ($5 million, $5-million): either way
+    # it goes before the currency name
+    return re.sub(r"([$€£¥])\s?(\d(?:[\d,]*\d)?(?:\.\d+)?)"
+                  r"(?:\s?([kmbt]|bn)\b|[ -]?(thousand|million|billion|trillion)\b)?",
+                  m_, s, flags=re.I)
 
 
 def _magnitudes(s: str) -> str:
