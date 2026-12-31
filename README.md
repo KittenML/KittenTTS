@@ -23,7 +23,7 @@
 | **Text to speech** | [Kitten-TTS 2 Pico](https://huggingface.co/KittenML/kitten-tts-2-pico) | 7M | 4 MB per language | 8 languages. Faster than realtime on a single smartphone CPU thread, with 40–50 MB of peak memory |
 | | [Kitten-TTS 2 Nano](https://huggingface.co/KittenML/kitten-tts-2-nano) | 17M | 8.8 MB per language | 8 languages, with better voice quality than Pico |
 | | [Kitten-TTS 2 Mini](https://huggingface.co/KittenML/kitten-tts-2-mini) | 82M | 48 MB | 16 languages |
-| | [Kitten-TTS 2 Ternary](https://huggingface.co/KittenML/kitten-tts-2) | 1.7B | 492 MB | World's First 1-bit TTS model. 20+ languages, zero-shot voice cloning and expression control. Realtime on CPUs and consumer GPUs |
+| | [Kitten-TTS 2 Ternary](https://huggingface.co/KittenML/kitten-tts-2) | 1.7B | 492 MB | World's First 1-bit TTS model. 16 languages with built-in voices, zero-shot voice cloning and expression control. Realtime on CPUs and consumer GPUs |
 | **Speech to text** | [Kitten-ASR Tiny](https://huggingface.co/KittenML/kitten-asr-tiny) | 470M | 900 MB (474 MB int8, 251 MB int4, 134 MB int2) | Plain transcription |
 | | [Kitten-ASR Small Enhanced](https://huggingface.co/KittenML/kitten-asr-small-enhanced) | 780M | 1.5 GB (417 MB int4) | Transcription plus **emotion, delivery, emphasis, pauses, and accent** |
 | | [Kitten-ASR Medium Enhanced](https://huggingface.co/KittenML/kitten-asr-medium-enhanced) | 2.0B | 4.1 GB (1.1 GB int4) | The same annotations from a larger model. **Highest Quality **  |
@@ -62,7 +62,7 @@ The library also includes our existing [**lightweight V0.8 models**](docs/onnx-m
 
 - **Voice cloning** -- Clone any speaker from 5-30 seconds of audio, no fine-tuning
 - **115 built-in voices** -- Including the eight from KittenTTS 0.8
-- **Multilingual** -- 20 languages: English, Arabic, Chinese, French, German, Hindi, Italian, Portuguese, Russian, Spanish, Japanese, Korean, Turkish, Dutch, Swedish, Danish, Finnish, Swahili, Greek, Hebrew
+- **Multilingual** -- [Kitten-TTS 2](docs/voices-and-expression.md#languages) has built-in voices for 16 languages (English, Arabic, Chinese, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish); the tiny [kitten-tts-2-mini](docs/kitten-tts-2-tiny.md) covers 16 languages including Danish, Finnish, Swedish and Swahili, and nano/pico cover 8
 - **Expression control** -- `[emotion]` tags, inline `<event>` tags, and `(((emphasis)))` spans
 - **Decoding presets** -- Trade stability against expressiveness per request
 - **Long-form text** -- Sentence-aware chunking with seamless joins

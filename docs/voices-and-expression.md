@@ -97,7 +97,11 @@ transcript: both go into the prompt, which is why cloning a new voice wants a tr
 
 ## Languages
 
-The model supports 20 languages. These built-in voices are named after their language:
+`kitten-tts-2` has built-in voices for 16 languages: English and the nine below, plus six more
+whose voices carry a language prefix (Dutch: `DutchBaker`, `DutchGrandpaStory`,
+`DutchWeatherPresenter`; Indonesian: `IndonesianNewsAnchor`, `IndonesianTourGuide`; Japanese:
+`JapaneseGrandma`; Korean: `KoreanNewsAnchor`; Polish: `PolishNewsAnchor`; Turkish:
+`TurkishFisherman`). The voices named exactly after their language are:
 
 | Voice | Language | Voice | Language |
 |---|---|---|---|
@@ -124,6 +128,14 @@ One reference clip per language is a modest base, so expect these to be less rob
 English voices, and quality to vary by language. Measured by transcribing generated audio back
 with Whisper, the original ten reproduce their prompt: German, Spanish, French, Italian, Portuguese,
 Russian and Chinese came back verbatim; Arabic and Hindi came back with small errors.
+
+**Danish, and other languages not on this list.** `kitten-tts-2` has no Danish voice (nor
+Swedish, Finnish, Swahili, Greek or Hebrew). Danish is supported by the separate tiny model
+[`kitten-tts-2-mini`](kitten-tts-2-tiny.md), which covers 16 languages
+(`en de es it pt ru hi fr da fi ja ko nl sv sw tr`) with its own voices (Danish: Freja, Mads,
+Rasmus; Swedish, Finnish and Swahili are on mini too; Greek and Hebrew have no TTS voice in this
+line-up); `kitten-tts-2-nano` and `kitten-tts-2-pico` cover 8. See
+[kitten-tts-2-tiny.md](kitten-tts-2-tiny.md) for their voices and usage.
 
 ## Getting more expressive output
 
